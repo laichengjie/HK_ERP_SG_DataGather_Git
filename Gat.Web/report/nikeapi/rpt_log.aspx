@@ -167,6 +167,8 @@
                 <asp:ListItem Value="0">销售</asp:ListItem>
                 <asp:ListItem Value="1">库存</asp:ListItem>
                 <asp:ListItem Value="2">出入库</asp:ListItem>
+                <asp:ListItem Value="3">门店</asp:ListItem>
+                <asp:ListItem Value="4">仓库</asp:ListItem>
             </asp:DropDownList>
             &nbsp;
             <button type="button" id="btnSearch" class="ui-icon">查询</button>

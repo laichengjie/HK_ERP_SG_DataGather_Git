@@ -45,6 +45,10 @@ namespace GatNewBll.Blls
         private const string DataTypeInventory = "inventory";
         /// <summary>data_type：库存移动数据</summary>
         private const string DataTypeMovement = "movement";
+        /// <summary>data_type：门店主数据</summary>
+        private const string DataTypeStore = "store";
+        /// <summary>data_type：仓库主数据</summary>
+        private const string DataTypeWarehouse = "warehouse";
 
         /// <summary>日志单据类型：销售</summary>
         private const string BillTypePos = "POS";
@@ -52,6 +56,10 @@ namespace GatNewBll.Blls
         private const string BillTypeInv = "INV";
         /// <summary>日志单据类型：出入库（库存移动）</summary>
         private const string BillTypeOutIn = "OutIn";
+        /// <summary>日志单据类型：门店（与存储过程 @Type = 'Shop' 输出一致）</summary>
+        private const string BillTypeShop = "Shop";
+        /// <summary>日志单据类型：仓库（与存储过程 @Type = 'Stock' 输出一致）</summary>
+        private const string BillTypeStock = "Stock";
 
         /// <summary>业务数据结构版本</summary>
         private const string SchemaVersion = "1.0";
@@ -134,14 +142,22 @@ namespace GatNewBll.Blls
 
             if (!string.IsNullOrEmpty(input.InterfaceType))
             {
-                string BillType = "POS";
+                string BillType = BillTypePos;
                 if (input.InterfaceType == "1")
                 {
-                    BillType = "INV";
+                    BillType = BillTypeInv;
                 }
                 else if (input.InterfaceType == "2")
                 {
-                    BillType = "OutIn";
+                    BillType = BillTypeOutIn;
+                }
+                else if (input.InterfaceType == "3")
+                {
+                    BillType = BillTypeShop;
+                }
+                else if (input.InterfaceType == "4")
+                {
+                    BillType = BillTypeStock;
                 }
                 data = data.Where(o => o.BillType == BillType);
             }
@@ -540,13 +556,20 @@ namespace GatNewBll.Blls
             HandleArgs OutInresult = new HandleArgs();
             OutInresult = PushOutInDataSave(solutionId, startTime, endTime, "");
 
+            HandleArgs Shopresult = new HandleArgs();
+            Shopresult = PushShopDataSave(solutionId, startTime, endTime, "");
+
+            HandleArgs Stockresult = new HandleArgs();
+            Stockresult = PushStockDataSave(solutionId, startTime, endTime, "");
+
             HandleArgs result = new HandleArgs();
             result.Status = HandleStatus.Completed;
-            if (Posresult.Status == HandleStatus.Fail || Invresult.Status == HandleStatus.Fail || OutInresult.Status == HandleStatus.Fail)
+            if (Posresult.Status == HandleStatus.Fail || Invresult.Status == HandleStatus.Fail || OutInresult.Status == HandleStatus.Fail
+                || Shopresult.Status == HandleStatus.Fail || Stockresult.Status == HandleStatus.Fail)
             {
                 result.Status = HandleStatus.Fail;
             }
-            result.Message = Posresult.Message + Invresult.Message + OutInresult.Message;
+            result.Message = Posresult.Message + Invresult.Message + OutInresult.Message + Shopresult.Message + Stockresult.Message;
             return result;
         }
 
@@ -557,7 +580,7 @@ namespace GatNewBll.Blls
         /// <param name="startTime">开始时间</param>
         /// <param name="endTime">结束时间</param>
         /// <param name="idsStr">单号ID字符串</param>
-        /// <param name="InterfaceType">接口类型 0 销售 1 库存 2 出入库</param>
+        /// <param name="InterfaceType">接口类型 0 销售 1 库存 2 出入库 3 门店 4 仓库</param>
         /// <returns></returns>
         public HandleArgs PushPosDataSave(int solutionId, DateTime? startTime, DateTime? endTime, string idsStr)
         {
@@ -572,7 +595,7 @@ namespace GatNewBll.Blls
         /// <param name="startTime">开始时间</param> 
         /// <param name="endTime">结束时间</param>
         /// <param name="idsStr">单号ID字符串</param>
-        /// <param name="InterfaceType">接口类型 0 销售 1 库存 2 出入库</param>
+        /// <param name="InterfaceType">接口类型 0 销售 1 库存 2 出入库 3 门店 4 仓库</param>
         /// <returns></returns>
         public HandleArgs PushInvDataSave(int solutionId, DateTime? startTime, DateTime? endTime, string idsStr)
         {
@@ -588,12 +611,30 @@ namespace GatNewBll.Blls
         /// <param name="startTime">开始时间</param> 
         /// <param name="endTime">结束时间</param>
         /// <param name="idsStr">单号ID字符串</param>
-        /// <param name="InterfaceType">接口类型 0 销售 1 库存 2 出入库</param>
+        /// <param name="InterfaceType">接口类型 0 销售 1 库存 2 出入库 3 门店 4 仓库</param>
         /// <returns></returns>
         public HandleArgs PushOutInDataSave(int solutionId, DateTime? startTime, DateTime? endTime, string idsStr)
         {
             return PushDataSave(solutionId, startTime, endTime, idsStr,
                 DataTypeMovement, BillTypeOutIn, GetOutInData, FilterOutInDetails, BuildOutInRecords);
+        }
+
+        /// <summary>
+        /// 推送Nike  门店主数据（data_type = store，存储过程 Type = Shop）
+        /// </summary>
+        public HandleArgs PushShopDataSave(int solutionId, DateTime? startTime, DateTime? endTime, string idsStr)
+        {
+            return PushDataSave(solutionId, startTime, endTime, idsStr,
+                DataTypeStore, BillTypeShop, GetShopData, FilterShopDetails, BuildShopRecords);
+        }
+
+        /// <summary>
+        /// 推送Nike  仓库主数据（data_type = warehouse，存储过程 Type = Stock）
+        /// </summary>
+        public HandleArgs PushStockDataSave(int solutionId, DateTime? startTime, DateTime? endTime, string idsStr)
+        {
+            return PushDataSave(solutionId, startTime, endTime, idsStr,
+                DataTypeWarehouse, BillTypeStock, GetStockData, FilterStockDetails, BuildStockRecords);
         }
 
 
@@ -765,7 +806,12 @@ namespace GatNewBll.Blls
                     if (context.IsSuccess)
                     {
                         successCount++;
-                        UpdateNikeLogState(bill.CompanyID, bill.BillNo, billType, bill.BillTypeID);
+                        // 门店/仓库主数据没有明细表，日志状态已在上方 InsertOrUpdate 写入；
+                        // 不能走默认分支去更新 Gat_NikeApi_PosSale。
+                        if (billType != BillTypeShop && billType != BillTypeStock)
+                        {
+                            UpdateNikeLogState(bill.CompanyID, bill.BillNo, billType, bill.BillTypeID);
+                        }
                     }
                     else
                     {
@@ -855,6 +901,18 @@ namespace GatNewBll.Blls
                                         && s.BillTypeID == bill.BillTypeID);
         }
 
+        /// <summary>门店日志的 BillNo 存的是 STORE_CD</summary>
+        private List<NikeApiShopData> FilterShopDetails(List<NikeApiShopData> details, GatNikeApiLogModel bill)
+        {
+            return details.FindAll(s => s.CompanyID == bill.CompanyID && s.STORE_CD == bill.BillNo);
+        }
+
+        /// <summary>仓库日志的 BillNo 存的是 SITE_CD</summary>
+        private List<NikeApiStockData> FilterStockDetails(List<NikeApiStockData> details, GatNikeApiLogModel bill)
+        {
+            return details.FindAll(s => s.CompanyID == bill.CompanyID && s.SITE_CD == bill.BillNo);
+        }
+
         #endregion
 
         #region records 明细转换
@@ -925,6 +983,7 @@ namespace GatNewBll.Blls
                     on_hand_qty = detail.ON_HAND_QTY ?? 0,
                     in_transit_qty = detail.IN_TRANSIT_QTY ?? 0,
                     defective_pcs_qty = detail.DEFECTIVE_PCS_QTY ?? 0,
+                    defective_qty = detail.DEFECTIVE_QTY ?? 0,
                     msrp_lc = detail.MSRP_LC ?? 0,
                     last_updated_tmst = detail.LAST_UPDATED_TMST.ToString("yyyy-MM-dd HH:mm:ss")
                 };
@@ -971,6 +1030,68 @@ namespace GatNewBll.Blls
                     Record = record,
                     Amount = 0,
                     Quantity = detail.TRANSACTION_QTY ?? 0
+                });
+            }
+            return list;
+        }
+
+        /// <summary>门店 records（data_type = store），amount_sum / quantity_sum 均传 0</summary>
+        private List<NikeApiRecordItem> BuildShopRecords(List<NikeApiShopData> details)
+        {
+            List<NikeApiRecordItem> list = new List<NikeApiRecordItem>();
+            foreach (var detail in details)
+            {
+                var record = new NikeApiRequest_Shop()
+                {
+                    store_cd = detail.STORE_CD,
+                    nike_pos_id = detail.NIKE_POS_ID ?? "",
+                    store_nm = detail.STORE_NM,
+                    store_ownership = detail.STORE_OWNERSHIP,
+                    store_type = detail.STORE_TYPE,
+                    province = detail.PROVINCE ?? "",
+                    city = detail.CITY ?? "",
+                    store_environment = detail.STORE_ENVIRONMENT ?? "",
+                    store_status = detail.STORE_STATUS,
+                    store_open_dt = detail.STORE_OPEN_DT?.ToString("yyyy-MM-dd") ?? "",
+                    store_close_dt = detail.STORE_CLOSE_DT?.ToString("yyyy-MM-dd") ?? "",
+                    store_total_space_size = detail.STORE_TOTAL_SPACE_SIZE ?? 0,
+                    store_selling_space_size = detail.STORE_SELLING_SPACE_SIZE ?? 0
+                };
+
+                list.Add(new NikeApiRecordItem()
+                {
+                    Record = record,
+                    Amount = 0,
+                    Quantity = 0
+                });
+            }
+            return list;
+        }
+
+        /// <summary>仓库 records（data_type = warehouse），amount_sum / quantity_sum 均传 0</summary>
+        private List<NikeApiRecordItem> BuildStockRecords(List<NikeApiStockData> details)
+        {
+            List<NikeApiRecordItem> list = new List<NikeApiRecordItem>();
+            foreach (var detail in details)
+            {
+                var record = new NikeApiRequest_Warehouse()
+                {
+                    site_cd = detail.SITE_CD,
+                    nike_pos_id = detail.NIKE_POS_ID ?? "",
+                    site_nm = detail.SITE_NM,
+                    site_ownership = detail.SITE_OWNERSHIP,
+                    site_type = detail.SITE_TYPE,
+                    province = detail.PROVINCE ?? "",
+                    city = detail.CITY ?? "",
+                    address = detail.ADDRESS ?? "",
+                    site_status = detail.SITE_STATUS
+                };
+
+                list.Add(new NikeApiRecordItem()
+                {
+                    Record = record,
+                    Amount = 0,
+                    Quantity = 0
                 });
             }
             return list;
@@ -1186,6 +1307,40 @@ namespace GatNewBll.Blls
             catch (Exception ex)
             {
                 throw new Exception("获取出入库数据异常" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 获取门店主数据（存储过程 Type = Shop）
+        /// </summary>
+        private Tuple<List<NikeApiShopData>, List<GatNikeApiLogModel>> GetShopData(int solutionId, DateTime? startTime = null, DateTime? endTime = null, string ids = "")
+        {
+            try
+            {
+                return ExtractorDB.Ado.UseStoredProcedure()
+                    .SqlQuery<NikeApiShopData, GatNikeApiLogModel>("sp_SGIS_NikeApi_GetData",
+                    new { SolutionId = solutionId, StartTime = startTime, EndTime = endTime, Ids = ids, Type = "Shop" });
+            }
+            catch (Exception ex)
+            {
+                throw new Exception("获取门店数据异常" + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// 获取仓库主数据（存储过程 Type = Stock）
+        /// </summary>
+        private Tuple<List<NikeApiStockData>, List<GatNikeApiLogModel>> GetStockData(int solutionId, DateTime? startTime = null, DateTime? endTime = null, string ids = "")
+        {
+            try
+            {
+                return ExtractorDB.Ado.UseStoredProcedure()
+                    .SqlQuery<NikeApiStockData, GatNikeApiLogModel>("sp_SGIS_NikeApi_GetData",
+                    new { SolutionId = solutionId, StartTime = startTime, EndTime = endTime, Ids = ids, Type = "Stock" });
+            }
+            catch (Exception ex)
+            {
+                throw new Exception("获取仓库数据异常" + ex.Message);
             }
         }
 
@@ -1446,6 +1601,85 @@ namespace GatNewBll.Blls
         }
 
 
+        #region 门店/仓库同步数据结构（存储过程 Shop/Stock 结果映射与 records 构造）
+
+        /// <summary>sp_SGIS_NikeApi_GetData @Type = 'Shop' 返回明细</summary>
+        private class NikeApiShopData
+        {
+            public int SolutionId { get; set; }
+            public string CompanyID { get; set; }
+            public string CardID { get; set; }
+            public string STORE_CD { get; set; }
+            public string NIKE_POS_ID { get; set; }
+            public string STORE_NM { get; set; }
+            public string STORE_OWNERSHIP { get; set; }
+            public string STORE_TYPE { get; set; }
+            public string PROVINCE { get; set; }
+            public string CITY { get; set; }
+            public string STORE_ENVIRONMENT { get; set; }
+            public string STORE_STATUS { get; set; }
+            public DateTime? STORE_OPEN_DT { get; set; }
+            public DateTime? STORE_CLOSE_DT { get; set; }
+            public decimal? STORE_TOTAL_SPACE_SIZE { get; set; }
+            public decimal? STORE_SELLING_SPACE_SIZE { get; set; }
+            public bool? IsImport { get; set; }
+            public bool? IsSuccess { get; set; }
+            public DateTime? ModifyDtm { get; set; }
+        }
+
+        /// <summary>sp_SGIS_NikeApi_GetData @Type = 'Stock' 返回明细</summary>
+        private class NikeApiStockData
+        {
+            public int SolutionId { get; set; }
+            public string CompanyID { get; set; }
+            public string CardID { get; set; }
+            public string SITE_CD { get; set; }
+            public string NIKE_POS_ID { get; set; }
+            public string SITE_NM { get; set; }
+            public string SITE_OWNERSHIP { get; set; }
+            public string SITE_TYPE { get; set; }
+            public string PROVINCE { get; set; }
+            public string CITY { get; set; }
+            public string ADDRESS { get; set; }
+            public string SITE_STATUS { get; set; }
+            public bool? IsImport { get; set; }
+            public bool? IsSuccess { get; set; }
+            public DateTime? ModifyDtm { get; set; }
+        }
+
+        /// <summary>门店主数据 records（data_type = store）</summary>
+        private class NikeApiRequest_Shop
+        {
+            public string store_cd { get; set; }
+            public string nike_pos_id { get; set; }
+            public string store_nm { get; set; }
+            public string store_ownership { get; set; }
+            public string store_type { get; set; }
+            public string province { get; set; }
+            public string city { get; set; }
+            public string store_environment { get; set; }
+            public string store_status { get; set; }
+            public string store_open_dt { get; set; }
+            public string store_close_dt { get; set; }
+            public decimal store_total_space_size { get; set; }
+            public decimal store_selling_space_size { get; set; }
+        }
+
+        /// <summary>仓库主数据 records（data_type = warehouse）</summary>
+        private class NikeApiRequest_Warehouse
+        {
+            public string site_cd { get; set; }
+            public string nike_pos_id { get; set; }
+            public string site_nm { get; set; }
+            public string site_ownership { get; set; }
+            public string site_type { get; set; }
+            public string province { get; set; }
+            public string city { get; set; }
+            public string address { get; set; }
+            public string site_status { get; set; }
+        }
+
+        #endregion
 
     }
 }

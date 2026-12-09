@@ -216,6 +216,28 @@ BEGIN
     --销售查询
     IF @Type = 'POS'
     BEGIN
+
+	-- 货品折扣
+    IF OBJECT_ID('tempdB..#MaterialDiscount') IS NOT NULL
+        DROP TABLE #MaterialDiscount;
+
+    CREATE TABLE #MaterialDiscount
+    (
+        MaterialCode VARCHAR(60),
+        Discount NUMERIC(24, 6) NULL
+    );
+
+    INSERT INTO #MaterialDiscount
+    (
+        MaterialCode,
+        Discount
+    )
+    SELECT MaterialCode,
+           Discount
+    FROM HK_ERP_SG_DataGather.dbo.Gat_MaterialDiscount
+    WHERE SolutionId = @SolutionID;
+
+
         BEGIN
             IF OBJECT_ID('tempdb..#SaleDetail', 'U') IS NOT NULL
                 DROP TABLE #SaleDetail;
@@ -682,6 +704,17 @@ BEGIN
             WHERE a.SolutionID = @SolutionId;
         END;
 
+ -- 货品折扣处理
+    BEGIN
+        UPDATE a
+        SET a.NET_SALES_PRC_INCL_TAX = a.MSRP_LC * b.Discount,
+            a.NET_SALES_AMT_INCL_TAX = a.MSRP_LC * b.Discount * a.SALES_QTY
+        FROM #SaleDetail a
+            INNER JOIN #MaterialDiscount b
+                ON b.MaterialCode = a.PRODUCT_CD;
+    END
+	   
+
         --更新修改时间
         UPDATE a
         SET LAST_UPDATED_TMST = @Now,
@@ -868,6 +901,8 @@ BEGIN
                 [ON_HAND_QTY]        [int] NULL,             --ON_HAND_QTY 在库库存 Integer 是 在库库存
                 [IN_TRANSIT_QTY]     [int] NULL,             --IN_TRANSIT_QTY 在途库存 Integer 是 仓库/门店未入库的在途库存数量
                 [DEFECTIVE_PCS_QTY]  [int] NULL,             --DEFECTIVE_PCS_QTY 残次品库存 Integer 是 残次品库存
+
+				DEFECTIVE_QTY         [int] NULL,
                 [MSRP_LC]            [numeric](24, 6) NULL,  --MSRP_LC 建议零售单价(吊牌价) Decimal 选填 建议零售单价(吊牌价)
                 [LAST_UPDATED_TMST]  DATETIME2(0)  NULL,  --LAST_UPDATED_TMST 最后更新时间 Timestamp 是 记录最后更新的时间戳YYYY-MM-DD HH:mm:ss
                 [IsImport]           [bit] NULL,
@@ -896,6 +931,7 @@ BEGIN
                 [ON_HAND_QTY]        [int] NULL,             --ON_HAND_QTY 在库库存 Integer 是 在库库存
                 [IN_TRANSIT_QTY]     [int] NULL,             --IN_TRANSIT_QTY 在途库存 Integer 是 仓库/门店未入库的在途库存数量
                 [DEFECTIVE_PCS_QTY]  [int] NULL,             --DEFECTIVE_PCS_QTY 残次品库存 Integer 是 残次品库存
+				DEFECTIVE_QTY         [int] NULL,
                 [MSRP_LC]            [numeric](24, 6) NULL,  --MSRP_LC 建议零售单价(吊牌价) Decimal 选填 建议零售单价(吊牌价)
                 [LAST_UPDATED_TMST]  DATETIME2(0)  NULL,  --LAST_UPDATED_TMST 最后更新时间 Timestamp 是 记录最后更新的时间戳YYYY-MM-DD HH:mm:ss
                 [IsImport]           [bit] NULL,
@@ -1047,6 +1083,9 @@ BEGIN
             INNER JOIN #MaterialRange b
                 ON b.MaterialCode = a.PRODUCT_CD;
 
+
+		
+
         --按 公司 仓库 条码 合并
         INSERT INTO #InvStock
                 (
@@ -1129,6 +1168,10 @@ BEGIN
             IsImport=0,
             IsSuccess=0
         FROM #InvStock a;
+		--当店铺代码=8203，这个仓库为残次仓库，同步此仓库的库存数据时，同步库存数量写到DEFECTIVE_QTY字段中，其他仓库的库存数据，不用传该字段值！
+		UPDATE a SET DEFECTIVE_QTY=0 FROM #InvStock  a
+
+		UPDATE a SET DEFECTIVE_QTY=TOTAL_QTY FROM #InvStock  a  WHERE StockCode='8203'
 
         INSERT INTO #Log
         (
@@ -1223,7 +1266,8 @@ BEGIN
                LAST_UPDATED_TMST, --最后更新时间
                IsImport,          --是否成功
                IsSuccess,         --是否导入
-               ModifyDtm          --修改时间
+               ModifyDtm         --修改时间
+			   
         FROM #InvStock a;
 
         SELECT SolutionId,        -- 方案
@@ -1246,7 +1290,8 @@ BEGIN
                LAST_UPDATED_TMST, --最后更新时间
                IsImport,          --是否成功
                IsSuccess,         --是否导入
-               ModifyDtm          --修改时间
+               ModifyDtm,          --修改时间
+			   DEFECTIVE_QTY
         FROM #InvStock;
 
         IF OBJECT_ID('tempdb..#Inv', 'U') IS NOT NULL
@@ -1752,6 +1797,365 @@ BEGIN
         IF OBJECT_ID('tempdb..#OutIn', 'U') IS NOT NULL
             DROP TABLE #OutIn;
     END;
+
+
+	 IF @Type = 'Shop'
+	BEGIN
+	   IF OBJECT_ID('tempdb..#ShopMaster', 'U') IS NOT NULL
+    DROP TABLE #ShopMaster;
+CREATE TABLE #ShopMaster
+(
+    [ID]                 [int] IDENTITY(1, 1) NOT NULL,
+    [SolutionId]         [int] NOT NULL,
+    [CompanyID]          [varchar](20) NOT NULL,
+    [CardID]             [varchar](20) NULL,        -- 品牌ID
+    [STORE_CD]                  [varchar](50)  NOT NULL,   -- 店铺编码
+    [NIKE_POS_ID]               [varchar](50)  NULL,       -- 耐克编码 空
+    [STORE_NM]                  [nvarchar](100) NOT NULL,  -- 店铺名称 
+    [STORE_OWNERSHIP]           [varchar](20)  NOT NULL,   -- 店铺归属 直营
+    [STORE_TYPE]                [varchar](30)  NOT NULL,   -- 店铺类型 线下门店
+    [PROVINCE]                  [nvarchar](50)  NULL,   -- 省
+    [CITY]                      [nvarchar](50)  NULL,   -- 城
+    [STORE_ENVIRONMENT]         [varchar](30)  NULL,       -- 环境 空
+    [STORE_STATUS]              [varchar](10)  NOT NULL,   --  门店状态 Open
+    [STORE_OPEN_DT]             [date]         NOT NULL,   -- 开店日期 Date 是 格式：YYYY-MM-DD
+    [STORE_CLOSE_DT]            [date]         NULL,       -- 关店日期 Date 空
+    [STORE_TOTAL_SPACE_SIZE]    [numeric](18, 2) NOT NULL, -- 总面积 
+    [STORE_SELLING_SPACE_SIZE]  [numeric](18, 2) NOT NULL, -- 销售面积 
+    [IsImport]                  [bit] NULL,
+    [IsSuccess]                 [bit] NULL,
+    [ModifyDtm]                 [datetime] NULL
+);
+
+DELETE  #Shop WHERE isShop=0
+
+DELETE  #Shop WHERE ISNULL(ShopCode,'') <> ISNULL(TradeCode,'')
+
+
+INSERT INTO #ShopMaster
+        ( SolutionId ,
+          CompanyID ,
+          CardID ,
+          STORE_CD ,--店铺编码
+          NIKE_POS_ID ,--耐克编码 空
+          STORE_NM ,--店铺名称
+          STORE_OWNERSHIP ,--店铺归属 直营
+          STORE_TYPE ,--店铺类型 线下门店
+          PROVINCE ,--省
+          CITY ,--城
+          STORE_ENVIRONMENT ,--环境 空
+          STORE_STATUS ,--门店状态 Open
+          STORE_OPEN_DT ,--开店日期 Date 是 格式：YYYY-MM-DD
+          STORE_CLOSE_DT ,--关店日期 Date 空
+          STORE_TOTAL_SPACE_SIZE ,--总面积 
+          STORE_SELLING_SPACE_SIZE ,-- 销售面积 
+          IsImport ,
+          IsSuccess ,
+          ModifyDtm
+        )
+		   SELECT
+			 @SolutionID AS SolutionID, -- 方案
+                    a.CompanyID,               --公司
+                    @CardID CardID,            --品牌                   
+         a.ShopCode  STORE_CD ,--店铺编码
+         '' NIKE_POS_ID ,--耐克编码 空
+        a.ShopName  STORE_NM ,--店铺名称
+         N'直营' STORE_OWNERSHIP ,--店铺归属 直营
+         N'线下门店' STORE_TYPE ,--店铺类型 线下门店
+        CASE
+        WHEN CHARINDEX('.', c.FullName) > 0
+            THEN LEFT(c.FullName, CHARINDEX('.', c.FullName) - 1)
+        ELSE NULL
+    END AS PROVINCE,
+    CASE
+        WHEN CHARINDEX('.', c.FullName) > 0
+             AND CHARINDEX('.', c.FullName, CHARINDEX('.', c.FullName) + 1) > 0
+            THEN SUBSTRING(
+                     c.FullName,
+                     CHARINDEX('.', c.FullName) + 1,
+                     CHARINDEX('.', c.FullName, CHARINDEX('.', c.FullName) + 1)
+                         - CHARINDEX('.', c.FullName) - 1
+                 )
+        ELSE NULL
+    END AS CITY,
+         N'' STORE_ENVIRONMENT ,--环境 空
+        N'Open'  STORE_STATUS ,--门店状态 Open
+      CONVERT(varchar(10), TRY_CONVERT(date, a.KdDate), 23) AS STORE_OPEN_DT ,--开店日期 Date 是 格式：YYYY-MM-DD
+       null   STORE_CLOSE_DT ,--关店日期 Date 空
+        a.ShopArea  STORE_TOTAL_SPACE_SIZE ,--总面积 
+        a.StockArea  STORE_SELLING_SPACE_SIZE ,-- 销售面积 
+        0  IsImport ,
+         0 IsSuccess ,
+       GETDATE()   ModifyDtm
+			  FROM  Bas_Shop  a
+	    INNER JOIN #Shop b ON b.ShopID = a.ShopID
+		Left Join Bas_Area as c On a.AreaID = c.AreaID
+
+
+		 --删除已经同步成功的历史单据
+        DELETE a
+        FROM #ShopMaster a
+        WHERE EXISTS
+        (
+            SELECT 1
+            FROM HK_ERP_SG_DataGather.dbo.Gat_NikeApi_Log b
+            WHERE b.SolutionId = @SolutionId
+                  AND b.IsSuccess = 1
+                  AND b.CompanyID = a.CompanyID
+                  AND b.BillNo = a.STORE_CD
+        );
+
+		
+
+
+
+		 INSERT INTO #Log
+        (
+            SolutionId,
+            CompanyID,
+            BillType,
+            BillTypeID,
+            BillTypeName,
+            BillDate,
+            BillNo,
+            CardID,
+            ShopID,
+            ShopCode,
+            StockID ,
+            StockCode,
+            PostJaon,
+            ReturnJson,
+            IsSuccess,
+            CreateDtm,
+            ModifyDtm,
+            Qty,
+            Amount,
+            IsImport,
+            PushBillNo
+        )
+        SELECT @SolutionId           AS SolutionId,
+               CompanyID                 AS CompanyID,
+               'Shop'                     AS BillType,
+               'Shop'                     AS BillTypeID,
+               N'门店'               AS BillTypeName,
+               @Now                      AS BillDate,
+               STORE_CD                   AS BillNo,
+               @CardID                   AS CardID,
+               STORE_CD                        AS ShopID,
+               STORE_CD                        AS ShopCode,
+               ''                   AS StockID ,
+               ''                   AS StockCode,
+               ''                        AS PostJaon,
+               ''                        AS ReturnJson,
+               0                         AS IsSuccess,
+               @Now                      AS CreateDtm,
+               @Now                      AS ModifyDtm,
+               0 AS Qty,
+               0                         AS Amount,
+               0                         AS IsImport,
+               STORE_CD                   AS PushBillNo
+        FROM #ShopMaster
+        WHERE SolutionId = @SolutionId
+       
+   
+        select SolutionId ,
+          CompanyID ,
+          CardID ,
+          STORE_CD ,--店铺编码
+          NIKE_POS_ID ,--耐克编码 空
+          STORE_NM ,--店铺名称
+          STORE_OWNERSHIP ,--店铺归属 直营
+          STORE_TYPE ,--店铺类型 线下门店
+          PROVINCE ,--省
+          CITY ,--城
+          STORE_ENVIRONMENT ,--环境 空
+          STORE_STATUS ,--门店状态 Open
+          STORE_OPEN_DT ,--开店日期 Date 是 格式：YYYY-MM-DD
+          STORE_CLOSE_DT ,--关店日期 Date 空
+          STORE_TOTAL_SPACE_SIZE ,--总面积 
+          STORE_SELLING_SPACE_SIZE ,-- 销售面积 
+          IsImport ,
+          IsSuccess ,
+          ModifyDtm
+		  FROM #ShopMaster
+
+
+
+
+
+	
+  
+            
+    
+	 end
+
+
+	 
+	 IF @Type = 'Stock'
+	BEGIN
+	IF OBJECT_ID('tempdb..#Stock', 'U') IS NOT NULL
+    DROP TABLE #Stock;
+CREATE TABLE #Stock
+(
+    [ID]                [int] IDENTITY(1, 1) NOT NULL,
+    [SolutionId]        [int] NOT NULL,
+    [CompanyID]         [varchar](20) NOT NULL,
+    [CardID]            [varchar](20) NULL,        -- 品牌ID
+
+    [SITE_CD]           [varchar](50)  NOT NULL,   -- 仓库编码 
+    [NIKE_POS_ID]       [varchar](50)  NULL,       -- 耐克编码 空
+    [SITE_NM]           [nvarchar](100) NOT NULL,  -- 仓库名称 
+    [SITE_OWNERSHIP]    [varchar](20)  NOT NULL,   -- 仓库归属 直营
+    [SITE_TYPE]         [varchar](30)  NOT NULL,   -- 仓库类型  标准仓
+    [PROVINCE]          [nvarchar](50) NOT NULL,   -- 省 
+    [CITY]              [nvarchar](50) NOT NULL,   -- 城市
+    [ADDRESS]           [nvarchar](200) NOT NULL,  -- 详细地址
+    [SITE_STATUS]       [varchar](10)  NOT NULL,   -- 状态Open
+    [IsImport]          [bit] NULL,
+    [IsSuccess]         [bit] NULL,
+    [ModifyDtm]         [datetime] NULL
+);
+
+
+DELETE  #Shop WHERE ISNULL(ShopCode,'') <> ISNULL(TradeCode,'') AND  isShop=1
+
+INSERT INTO #Stock
+        ( SolutionId ,
+          CompanyID ,
+          CardID ,
+          SITE_CD ,--仓库编码
+          NIKE_POS_ID , -- 耐克编码 空
+          SITE_NM , --仓库名称
+          SITE_OWNERSHIP ,--仓库归属 直营
+          SITE_TYPE ,--仓库类型  标准仓
+          PROVINCE , --省
+          CITY , -- 城市
+          ADDRESS , -- 详细地址
+          SITE_STATUS ,-- 状态Open
+          IsImport ,
+          IsSuccess ,
+          ModifyDtm
+        )
+
+		SELECT 
+		 @SolutionID AS SolutionID, -- 方案
+                    a.CompanyID,               --公司
+                    @CardID CardID,            --品牌 
+        a.StockCode  SITE_CD ,--仓库编码
+        ''  NIKE_POS_ID , -- 耐克编码 空
+        a.StockName  SITE_NM , --仓库名称
+        N'直营'  SITE_OWNERSHIP ,--仓库归属 直营
+        N'标准仓' SITE_TYPE ,--仓库类型  标准仓
+            CASE
+        WHEN CHARINDEX('.', c.FullName) > 0
+            THEN LEFT(c.FullName, CHARINDEX('.', c.FullName) - 1)
+        ELSE NULL
+    END AS PROVINCE,
+    CASE
+        WHEN CHARINDEX('.', c.FullName) > 0
+             AND CHARINDEX('.', c.FullName, CHARINDEX('.', c.FullName) + 1) > 0
+            THEN SUBSTRING(
+                     c.FullName,
+                     CHARINDEX('.', c.FullName) + 1,
+                     CHARINDEX('.', c.FullName, CHARINDEX('.', c.FullName) + 1)
+                         - CHARINDEX('.', c.FullName) - 1
+                 )
+        ELSE NULL
+    END AS CITY,
+         a.Address ADDRESS , -- 详细地址
+        'Open'  SITE_STATUS ,-- 状态Open
+         0 IsImport ,
+         0 IsSuccess ,
+         GETDATE()  ModifyDtm
+		  FROM  Bas_Stock  a
+	    INNER JOIN #Shop b ON b.StockID = a.StockID
+		Left Join Bas_Area as c On a.AreaID = c.AreaID
+
+
+		--删除已经同步成功的历史单据
+        DELETE a
+        FROM #Stock a
+        WHERE EXISTS
+        (
+            SELECT 1
+            FROM HK_ERP_SG_DataGather.dbo.Gat_NikeApi_Log b
+            WHERE b.SolutionId = @SolutionId
+                  AND b.IsSuccess = 1
+                  AND b.CompanyID = a.CompanyID
+                  AND b.BillNo = a.SITE_CD
+        );
+
+		 INSERT INTO #Log
+        (
+            SolutionId,
+            CompanyID,
+            BillType,
+            BillTypeID,
+            BillTypeName,
+            BillDate,
+            BillNo,
+            CardID,
+            ShopID,
+            ShopCode,
+            StockID ,
+            StockCode,
+            PostJaon,
+            ReturnJson,
+            IsSuccess,
+            CreateDtm,
+            ModifyDtm,
+            Qty,
+            Amount,
+            IsImport,
+            PushBillNo
+        )
+        SELECT @SolutionId           AS SolutionId,
+               CompanyID                 AS CompanyID,
+               'Stock'                     AS BillType,
+               'Stock'                     AS BillTypeID,
+               N'仓库'               AS BillTypeName,
+               @Now                      AS BillDate,
+               SITE_CD                   AS BillNo,
+               @CardID                   AS CardID,
+               ''                        AS ShopID,
+               ''                        AS ShopCode,
+               SITE_CD                   AS StockID ,
+               SITE_CD                   AS StockCode,
+               ''                        AS PostJaon,
+               ''                        AS ReturnJson,
+               0                         AS IsSuccess,
+               @Now                      AS CreateDtm,
+               @Now                      AS ModifyDtm,
+               0 AS Qty,
+               0                         AS Amount,
+               0                         AS IsImport,
+               SITE_CD                   AS PushBillNo
+        FROM #Stock
+        WHERE SolutionId = @SolutionId
+
+		SELECT 
+		SolutionId ,
+          CompanyID ,
+          CardID ,
+          SITE_CD ,--仓库编码
+          NIKE_POS_ID , -- 耐克编码 空
+          SITE_NM , --仓库名称
+          SITE_OWNERSHIP ,--仓库归属 直营
+          SITE_TYPE ,--仓库类型  标准仓
+          PROVINCE , --省
+          CITY , -- 城市
+          ADDRESS , -- 详细地址
+          SITE_STATUS ,-- 状态Open
+          IsImport ,
+          IsSuccess ,
+          ModifyDtm
+		  FROM #Stock
+
+
+
+	end
+
+
 
     INSERT INTO HK_ERP_SG_DataGather.dbo.Gat_NikeApi_Log
     (

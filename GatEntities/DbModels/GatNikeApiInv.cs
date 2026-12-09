@@ -112,6 +112,12 @@ namespace GatEntities.DbModels
         public int? DEFECTIVE_PCS_QTY { get; set; }
 
         /// <summary>
+        /// 残次品库存
+        /// </summary>
+        [SugarColumn(ColumnName = "DEFECTIVE_QTY")]
+        public int? DEFECTIVE_QTY { get; set; }
+
+        /// <summary>
         /// 建议零售单价（吊牌价）
         /// </summary>
         [SugarColumn(ColumnName = "MSRP_LC", ColumnDataType = "numeric(24,6)")]

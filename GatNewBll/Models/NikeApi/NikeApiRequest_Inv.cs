@@ -42,6 +42,8 @@ namespace GatNewBll.Models.NikeApi
         /// <summary>残次品库存</summary>
         public int defective_pcs_qty { get; set; }
 
+
+        public int defective_qty { get; set; } 
         /// <summary>建议零售单价（吊牌价）（选填）</summary>
         public decimal msrp_lc { get; set; }
 

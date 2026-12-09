@@ -81,6 +81,14 @@ namespace Gat.Web.Controller
                 {
                     HANDLE = bll.PushOutInDataSave(input.SolutionId, null, null, idsStr);
                 }
+                else if (input.InterfaceType == "3")
+                {
+                    HANDLE = bll.PushShopDataSave(input.SolutionId, null, null, idsStr);
+                }
+                else if (input.InterfaceType == "4")
+                {
+                    HANDLE = bll.PushStockDataSave(input.SolutionId, null, null, idsStr);
+                }
 
                 if (HANDLE.Status == HandleStatus.Completed)
                 {
